@@ -1,0 +1,20 @@
+# dsh-tool-gate：按会话选择注入哪些「外部插件」的工具。
+# 默认 all：不改变任何现有行为（全部外部插件照常注入）。
+# 只影响外部来源（本地安装的插件 + MCP 服务）；DSH 自带工具永远不受影响。
+- insert:
+    - id: tool-gate
+      name: dsh-tool-gate
+      config:
+        # all | none | custom（custom 时用 selection.bundles 列 bundle id）
+        defaultMode: all
+        defaultBundles: []
+        # 前缀 → bundle：MCP 服务名不一定带 mcp__ 前缀时在这里登记
+        prefixes:
+          kaipai_: mcp:kaipai
+          mcp__kaipai__: mcp:kaipai
+        # 永远不隐藏的工具（逃生口：万一插件被自己锁死）
+        alwaysAllow:
+          - tool_gate_status
+          - tool_gate_apply
+        # 修改工具集时提示一次缓存重置
+        warnOnSwitch: true

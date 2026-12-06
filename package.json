@@ -1,0 +1,61 @@
+{
+  "name": "dsh-tool-gate",
+  "version": "0.1.0",
+  "description": "Per-session tool gate for DeepSeek Harness: choose which externally installed plugins' tools are injected, from a dropdown in the composer, and see the token cost of each choice.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LISHUANGXI1412/dsh-tool-gate.git"
+  },
+  "homepage": "https://github.com/LISHUANGXI1412/dsh-tool-gate#readme",
+  "bugs": {
+    "url": "https://github.com/LISHUANGXI1412/dsh-tool-gate/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "tools",
+    "tokens",
+    "context"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "client/",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/panel.js",
+    "./icon": "./icon.svg"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-connection"
+      ]
+    }
+  }
+}
