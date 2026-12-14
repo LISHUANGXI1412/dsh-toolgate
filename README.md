@@ -66,4 +66,10 @@ npm test
 
 结构：`index.js`（agent 挂钩 + restrict 应用）、`lib/catalog.mjs`（扫描与归属）、`lib/store.mjs`（选择状态）、`lib/tokens.mjs`（估算）、`lib/remote.mjs`（RPC）、`lib/tools.mjs`（`tool_gate_status`）、`client/panel.js`（输入框左侧下拉）。
 
+## 兼容性
+
+需要 DSH `0.3.0-rc.1`（cordis 4.2.0），依赖 `@deepseek-ai/dsh-typert-protocol` `0.3.0-rc.1`（旧版 0.2.x 访问 `ctx.root` 在新 cordis 上会让 RPC 服务注册失败）。
+
+工具表通过新版 `ctx.tools.getAll(scope?)` 读取（旧 `view()` 保留为回退）。读取只发生在 RPC（`catalogView` / `status`）、`tool_gate_status` 执行时或延迟定时器里，结果写入缓存；`agent/created` → `applyTo` 只用缓存/静态目录计算 deny，不在 agent 生命周期回调里同步查询注册表，读不到时不裁剪、不影响会话恢复。
+
 MIT。

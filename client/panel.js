@@ -353,6 +353,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      inject: ['slots', 'connection', 'locale'],
       apply(ctx) {
         const t = makeT(ctx)
         const api = makeApi(ctx)

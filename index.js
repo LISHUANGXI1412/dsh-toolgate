@@ -5,8 +5,17 @@
  * 不碰 DSH 自带工具；无法归属的工具一律视为自带（宁可不省，不可误关）。
  *
  * 关键接口（harness 公开契约）：
+ *   ctx.tools.getAll(scope?)             → 新版工具表（0.3.0-rc.1）；scope 省略 = 全局视图
  *   agent.ctx.tools.restrict({ deny })   → 作用域内的 deny 遮罩，返回 disposer
  *   ctx.on('tools/change')                → MCP 晚注册后重新应用
+ *
+ * 注意（新版 cordis / tools）：
+ *   - 旧版 `ctx.tools.view()` 已不存在；读取工具表只走 `getAll(scope?)`，并保留旧入口作回退。
+ *   - `getAll` 会解析当前 scope 选中的 root registry，也可能触发 cordis 的 inject 检查。
+ *     因此 **绝不在 `agent/created` 等 agent 生命周期回调里同步调用它**：
+ *     applyTo 只用缓存/静态目录算 deny 名单，工具表只在 RPC（catalogView/status）、
+ *     tool_gate_status 执行时读取，或由延迟定时器异步刷新。
+ *   - 所有读取都包在 try/catch 里：读不到 = 不裁（宁可不裁，也不能让会话起不来）。
  */
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -78,6 +87,13 @@ function normalizeTools(value) {
     .filter(Boolean)
 }
 
+function sameToolNames(a, b) {
+  if (a.length !== b.length) return false
+  const names = new Set(a.map((tool) => tool.name))
+  for (const tool of b) if (!names.has(tool.name)) return false
+  return true
+}
+
 export class GateRuntime {
   constructor({ ctx, config = {} }) {
     this.ctx = ctx
@@ -89,6 +105,12 @@ export class GateRuntime {
     this.restrictions = new Map()
     this.lastError = null
     this.scannedAt = null
+    // 最近一次成功读到的工具表（全局视图）。applyTo 只读它，绝不直接查注册表。
+    this.toolsCache = []
+    this.toolsSource = 'none'
+    this.toolsCachedAt = null
+    this.lastToolError = null
+    this.refreshTimer = null
   }
 
   logger(level, message) {
@@ -109,46 +131,108 @@ export class GateRuntime {
     return this.catalog
   }
 
-  /** 取某个 scope 里可见的工具；取不到就返回空（空 = 什么都不裁）。 */
-  liveTools(target) {
-    const tools = target?.tools ?? target
-    if (!tools) return []
-    // 首选 view()：undefined scope = 全局视图，给出 name → definition 的 Map。
+  /**
+   * 读某个 tools 服务当前可见的工具。
+   * 优先新版 `getAll(scope?)`；scope 省略 = 全局（unscoped）视图，给 agent = 该 agent 的视图。
+   * 保留旧版 `view()` / `schemas()` / `definitions()` / `list()` 作兼容回退。
+   * 返回 null 表示没有读到（区别于合法空表）；任何异常都只记录、不外抛。
+   */
+  readTools(service, scope) {
+    const tools = service?.tools ?? service
+    if (!tools) return null
+    if (typeof tools.getAll === 'function') {
+      try {
+        const all = tools.getAll(scope)
+        if (Array.isArray(all)) return normalizeTools(all)
+      } catch (error) {
+        // 没有选中的 root（ToolRegistryUnavailableError）或注册表冲突（ToolCompositionError）：
+        // 读不到就回退/不裁，绝不能把异常抛给事件分发或会话恢复路径。
+        this.lastToolError = String(error?.message ?? error)
+        this.logger('warn', 'tools.getAll failed: ' + this.lastToolError)
+      }
+    }
     if (typeof tools.view === 'function') {
       try {
         const view = tools.view.call(tools)
-        if (view && view.visible instanceof Map && view.visible.size > 0) {
+        if (view && view.visible instanceof Map) {
           return [...view.visible.values()].map((definition) => ({
             name: definition.name,
             description: definition.description,
             parameters: definition.parameters ?? definition.inputSchema,
           }))
         }
-      } catch {
-        // 退回其它入口
+      } catch (error) {
+        this.lastToolError = String(error?.message ?? error)
       }
     }
     for (const method of ['schemas', 'definitions', 'list']) {
       const fn = tools[method]
       if (typeof fn !== 'function') continue
       try {
-        const value = fn.call(tools)
-        const normalized = normalizeTools(value)
+        const normalized = normalizeTools(fn.call(tools))
         if (normalized.length > 0) return normalized
-      } catch {
-        // 下一个
+      } catch (error) {
+        this.lastToolError = String(error?.message ?? error)
       }
     }
-    return []
+    return null
   }
 
-  /** 优先根作用域（全局注册表），退回到当前 agent。 */
+  /** 取某个 scope 里可见的工具；取不到就返回空（空 = 什么都不裁）。 */
+  liveTools(target, scope) {
+    return this.readTools(target, scope) ?? []
+  }
+
+  /**
+   * 刷新全局工具缓存。只应在 RPC（catalogView/status）、工具执行或延迟定时器里调用；
+   * 不要在 agent 生命周期回调里同步调用。
+   * @returns {{ tools: object[], changed: boolean } | null} null = 本次没读到（保留旧缓存）
+   */
+  refreshTools() {
+    const tools = this.readTools(this.ctx, undefined)
+    if (tools === null) return null
+    const changed = !sameToolNames(this.toolsCache, tools)
+    this.toolsCache = tools
+    this.toolsSource = 'root'
+    this.toolsCachedAt = new Date().toISOString()
+    this.lastToolError = null
+    return { tools, changed }
+  }
+
+  /** 延迟异步刷新（unref，不阻止进程退出）；失败被吞掉，只影响是否裁剪。 */
+  scheduleRefresh(delay = 50) {
+    if (this.refreshTimer) return
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null
+      try {
+        const refreshed = this.refreshTools()
+        if (refreshed?.changed) this.reapplyAll()
+      } catch (error) {
+        this.lastToolError = String(error?.message ?? error)
+      }
+    }, delay)
+    if (typeof this.refreshTimer.unref === 'function') this.refreshTimer.unref()
+  }
+
+  /**
+   * applyTo 能安全使用的工具清单：缓存优先；缓存为空时退回静态扫描目录里的工具名。
+   * 只读内存/已扫描目录，不触碰 cordis 服务解析，因此 agent/created 里也可安全调用。
+   */
+  knownTools() {
+    if (this.toolsCache.length > 0) return this.toolsCache
+    const names = new Set()
+    for (const bundle of this.catalog.bundles ?? []) {
+      for (const name of bundle.tools ?? []) names.add(name)
+    }
+    return [...names].map((name) => ({ name }))
+  }
+
+  /** 优先根作用域（全局注册表）；读不到时退回缓存。 */
   resolveLive() {
-    const fromRoot = this.liveTools(this.ctx)
-    if (fromRoot.length > 0) return { tools: fromRoot, source: 'root' }
-    const agent = this.agents.values().next().value
-    const fromAgent = agent ? this.liveTools(agent.ctx) : []
-    return { tools: fromAgent, source: fromAgent.length > 0 ? 'agent' : 'none' }
+    const refreshed = this.refreshTools()
+    if (refreshed) return { tools: refreshed.tools, source: 'root' }
+    if (this.toolsCache.length > 0) return { tools: this.toolsCache, source: 'cache' }
+    return { tools: [], source: 'none' }
   }
 
   selectionFor(agent) {
@@ -158,8 +242,8 @@ export class GateRuntime {
   /** 把 deny 遮罩装到 agent 上；重复调用先撤旧的，避免 restrictions 叠成死结。 */
   applyTo(agent) {
     const key = sessionKey(agent) ?? 'unknown'
-    const ownTools = this.liveTools(agent.ctx)
-    const sessionTools = ownTools.length > 0 ? ownTools : this.resolveLive().tools
+    // 只用缓存/静态目录，不在这里读注册表（agent/created 会同步走到这里）。
+    const sessionTools = this.knownTools()
     const selection = this.selectionFor(agent)
     const allow = new Set(this.config.alwaysAllow ?? [])
     const deny = deniedNames(sessionTools, selection, this.catalog).filter((tool) => !allow.has(tool))
@@ -194,13 +278,22 @@ export class GateRuntime {
     if (!key) return
     this.agents.set(key, agent)
     this.applyTo(agent)
+    // 缓存可能还没填（面板没开过）：延迟异步刷新，不在 agent/created 同步读注册表。
+    this.scheduleRefresh()
   }
 
   /** 改选择：写盘 + 立刻对活动会话重新应用（允许中途切换）。 */
   setSelection(sessionId, selection) {
     const normalized = this.state.setSession(sessionId, normalizeSelection(selection))
+    // RPC 路径：先刷新缓存，再按新选择应用。
+    const refreshed = this.refreshTools()
     const agent = sessionId ? this.agents.get(sessionId) : null
     const applied = agent ? this.applyTo(agent) : null
+    if (refreshed?.changed) {
+      for (const other of this.agents.values()) {
+        if (other !== agent) this.applyTo(other)
+      }
+    }
     this.state.prune()
     return { selection: normalized, applied }
   }
@@ -252,7 +345,9 @@ export class GateRuntime {
       prefixCount: Object.keys(this.catalog.prefixes).length,
       scannedAt: this.scannedAt,
       state: { default: this.state.state.default, sessions: Object.keys(this.state.state.sessions).length },
-      error: this.lastError ?? this.state.error,
+      error: this.lastError ?? this.lastToolError ?? this.state.error,
+      toolError: this.lastToolError,
+      toolsCachedAt: this.toolsCachedAt,
       version: packageVersion(),
     }
   }
@@ -330,16 +425,9 @@ export function apply(ctx, config = {}) {
   }
 
   try {
-    // MCP 是异步连上的：注册表一变就补一刀（那一刀本来也会让缓存失效）。
-    let timer = null
-    ctx.on('tools/change', () => {
-      if (timer) return
-      timer = setTimeout(() => {
-        timer = null
-        runtime.reapplyAll()
-      }, 250)
-      if (typeof timer.unref === 'function') timer.unref()
-    })
+    // MCP 是异步连上的：注册表一变就异步刷新缓存，再对活动 agent 补一刀。
+    // 不在事件回调里同步读 getAll（避免重入注册表/触发 cordis inject 检查）。
+    ctx.on('tools/change', () => runtime.scheduleRefresh(250))
   } catch (error) {
     runtime.logger('warn', 'cannot watch tools/change: ' + (error?.message ?? error))
   }
@@ -351,9 +439,10 @@ export function apply(ctx, config = {}) {
   }
 
   import('./lib/remote.mjs')
-    .then((module) => {
+    .then(async (module) => {
       if (!module.GateRemoteService) throw new Error('GateRemoteService export missing')
-      ctx.plugin(module.GateRemoteService, { runtime })
+      // await：fiber 激活失败（如旧协议访问 ctx.root）会在这里 reject，不再假成功。
+      await ctx.plugin(module.GateRemoteService, { runtime })
       runtime.logger('info', 'RPC service registered (toolGate)')
     })
     .catch((error) => runtime.logger('warn', 'RPC service unavailable: ' + (error?.message ?? error)))
