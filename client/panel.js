@@ -1,8 +1,8 @@
-// dsh-toolgate — Web client half.
+// @lishuangxi/dsh-toolgate — Web client half.
 // A compact chip on the left of the composer opens a checklist of external tool
 // bundles. The Host owns the restriction: this surface only sends a selection.
 window.__ModuleLoader__.load({
-  id: 'dsh-toolgate',
+  id: '@lishuangxi/dsh-toolgate',
   factory(require) {
     const React = require('react')
     const h = React.createElement

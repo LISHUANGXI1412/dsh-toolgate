@@ -1,4 +1,4 @@
-# dsh-toolgate
+# @lishuangxi/dsh-toolgate
 
 **每个会话自己决定：注入哪些「外部插件」的工具。**
 
@@ -49,7 +49,7 @@ token 数是 CJK 感知的估算（1.6 字符/token 中文、3.6 英文），实
 ```yaml
 - insert:
     - id: tool-gate
-      name: dsh-toolgate
+      name: '@lishuangxi/dsh-toolgate'
       config:
         defaultMode: all        # all | none | custom
         prefixes: { kaipai_: mcp:kaipai }
