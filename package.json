@@ -1,5 +1,5 @@
 {
-  "name": "dsh-tool-gate",
+  "name": "dsh-toolgate",
   "version": "0.1.0",
   "description": "Per-session tool gate for DeepSeek Harness: choose which externally installed plugins' tools are injected, from a dropdown in the composer, and see the token cost of each choice.",
   "type": "module",
@@ -7,11 +7,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/LISHUANGXI1412/dsh-tool-gate.git"
+    "url": "https://github.com/LISHUANGXI1412/dsh-toolgate"
   },
-  "homepage": "https://github.com/LISHUANGXI1412/dsh-tool-gate#readme",
+  "homepage": "https://github.com/LISHUANGXI1412/dsh-toolgate#readme",
   "bugs": {
-    "url": "https://github.com/LISHUANGXI1412/dsh-tool-gate/issues"
+    "url": "https://github.com/LISHUANGXI1412/dsh-toolgate/issues"
   },
   "keywords": [
     "dsh",

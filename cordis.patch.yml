@@ -1,9 +1,9 @@
-# dsh-tool-gate：按会话选择注入哪些「外部插件」的工具。
+# dsh-toolgate：按会话选择注入哪些「外部插件」的工具。
 # 默认 all：不改变任何现有行为（全部外部插件照常注入）。
 # 只影响外部来源（本地安装的插件 + MCP 服务）；DSH 自带工具永远不受影响。
 - insert:
     - id: tool-gate
-      name: dsh-tool-gate
+      name: dsh-toolgate
       config:
         # all | none | custom（custom 时用 selection.bundles 列 bundle id）
         defaultMode: all

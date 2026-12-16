@@ -46,7 +46,7 @@ function dshHome() {
 
 /**
  * 插件扫描根目录。
- * - 发布安装：本包位于 <profile>/node_modules/dsh-tool-gate，往上就是 node_modules。
+ * - 发布安装：本包位于 <profile>/node_modules/dsh-toolgate，往上就是 node_modules。
  * - 本地 link 安装：真实路径在工作区，Node 解析符号链接后看不到 profile；
  *   这时到 <DSH_HOME>/profiles/<profile>/node_modules 里找哪个含有本包。
  */
@@ -60,7 +60,7 @@ function resolveNodeModules() {
     const profiles = join(dshHome(), 'profiles')
     for (const name of readdirSync(profiles)) {
       const candidate = join(profiles, name, 'node_modules')
-      if (existsSync(join(candidate, 'dsh-tool-gate'))) return candidate
+      if (existsSync(join(candidate, 'dsh-toolgate')) || existsSync(join(candidate, 'dsh-tool-gate'))) return candidate
     }
   } catch {
     // 没有 profiles 目录
@@ -121,7 +121,7 @@ export class GateRuntime {
   scan() {
     try {
       const bundles = scanBundles(NODE_MODULES)
-      this.catalog = { bundles: bundles.filter((bundle) => bundle.id !== 'dsh-tool-gate'), prefixes: { ...this.config.prefixes } }
+      this.catalog = { bundles: bundles.filter((bundle) => bundle.id !== 'dsh-toolgate' && bundle.id !== 'dsh-tool-gate'), prefixes: { ...this.config.prefixes } }
       this.scannedAt = new Date().toISOString()
       this.lastError = null
     } catch (error) {
