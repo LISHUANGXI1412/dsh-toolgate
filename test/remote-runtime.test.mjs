@@ -19,6 +19,7 @@ function fakeRuntime() {
   const selection = { mode: 'all', bundles: [] }
   return {
     state: { state: { default: selection, sessions: {} }, resolve: () => selection },
+    resolveSelection: () => selection,
     restrictions: new Map(),
     catalogView: () => ({ bundles: [], totalTools: 0, version: '0.1.0' }),
     status: () => ({ version: '0.1.0', liveTools: 0, visibleTools: 0 }),

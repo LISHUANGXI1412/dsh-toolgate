@@ -104,6 +104,14 @@ export class GateRuntime {
     this.config = { ...DEFAULTS, ...config }
     this.state = new StateFile(dshHome())
     this.state.load()
+    // 配置里显式写了 defaultMode/defaultBundles 才作为新会话默认；面板 setDefault 之后以面板为准。
+    this.configDefault =
+      config.defaultMode !== undefined || config.defaultBundles !== undefined
+        ? normalizeSelection(
+            { mode: config.defaultMode, bundles: config.defaultBundles },
+            { mode: Array.isArray(config.defaultBundles) && config.defaultBundles.length > 0 ? 'custom' : 'all', bundles: [] },
+          )
+        : null
     this.catalog = { bundles: [], prefixes: { ...this.config.prefixes } }
     this.agents = new Map()
     this.restrictions = new Map()
@@ -242,8 +250,20 @@ export class GateRuntime {
     return { tools: [], source: 'none' }
   }
 
+  /** 新会话的默认选择：面板里显式设过（setDefault）以 state 为准，否则用配置声明的默认。 */
+  effectiveDefault() {
+    if (this.configDefault && !this.state.state.defaultExplicit) return this.configDefault
+    return this.state.state.default
+  }
+
+  /** 会话已有记录 → 用它；否则用新会话默认。 */
+  resolveSelection(sessionId) {
+    if (sessionId && this.state.state.sessions[sessionId]) return this.state.state.sessions[sessionId]
+    return this.effectiveDefault()
+  }
+
   selectionFor(agent) {
-    return this.state.resolve(sessionKey(agent))
+    return this.resolveSelection(sessionKey(agent))
   }
 
   /** 把 deny 遮罩装到 agent 上；重复调用先撤旧的，避免 restrictions 叠成死结。 */
@@ -351,7 +371,7 @@ export class GateRuntime {
       totalTokens,
       prefixCount: Object.keys(this.catalog.prefixes).length,
       scannedAt: this.scannedAt,
-      state: { default: this.state.state.default, sessions: Object.keys(this.state.state.sessions).length },
+      state: { default: this.effectiveDefault(), sessions: Object.keys(this.state.state.sessions).length },
       error: this.lastError ?? this.lastToolError ?? this.state.error,
       toolError: this.lastToolError,
       toolsCachedAt: this.toolsCachedAt,
@@ -363,14 +383,14 @@ export class GateRuntime {
     const view = this.catalogView()
     const agent = this.agents.values().next().value
     const sessionId = agent ? sessionKey(agent) : null
-    const selection = sessionId ? this.selectionFor(agent) : this.state.state.default
+    const selection = agent ? this.selectionFor(agent) : this.effectiveDefault()
     const resolved = this.resolveLive()
     const live = resolved.tools
     const deny = new Set(deniedNames(live, selection, this.catalog))
     const visibleTools = live.filter((tool) => !deny.has(tool.name)).length
     return {
       version: view.version,
-      default: this.state.state.default,
+      default: this.effectiveDefault(),
       selection,
       sessionId,
       sessions: Object.keys(this.state.state.sessions).length,

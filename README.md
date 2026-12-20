@@ -21,7 +21,7 @@ DSH 每次请求都会把**全部**工具的 schema 发一遍。实测本机：1
 
 - **新会话**：没有活动会话时，选择写进「新会话默认」。
 - **中途切换**：允许，但会**让本会话的 prompt 缓存从变化的第一个 schema token 起失效一次**（面板会提示）。这是缓存机制决定的，不是插件偷懒。
-- 默认值：`all`（全部外部），装上不改变任何现有行为。
+- 默认值：`all`（全部外部），装上不改变任何现有行为；可用配置 `defaultMode` / `defaultBundles` 指定新会话的默认选择。
 
 ## 成本
 
@@ -51,12 +51,13 @@ token 数是 CJK 感知的估算（1.6 字符/token 中文、3.6 英文），实
     - id: tool-gate
       name: '@lishuangxi/dsh-toolgate'
       config:
-        defaultMode: all        # all | none | custom
+        defaultMode: all        # all | none | custom — 新会话默认；面板里显式设过（setDefault）则面板优先
+        defaultBundles: []      # custom 模式下默认保留的 bundle id
         prefixes: { kaipai_: mcp:kaipai }
         alwaysAllow: [tool_gate_status, tool_gate_apply]
 ```
 
-状态文件：`<DSH_HOME>/tool-gate/state.json`（全局默认 + 每会话选择，保留最近 200 个会话）。
+状态文件：`<DSH_HOME>/tool-gate/state.json`（全局默认 + 每会话选择，保留最近 200 个会话）。在面板里把选择设为「新会话默认」会写入 `defaultExplicit: true`，此后以 state.json 为准；否则用配置里的 `defaultMode` / `defaultBundles`。
 
 ## 开发
 

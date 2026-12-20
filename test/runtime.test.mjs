@@ -215,3 +215,17 @@ test('setSelection（RPC 路径）读取最新工具表并应用', () => {
   assert.equal(denySets.length, 1)
   assert.deepEqual(denySets[0], ['kaipai_render'])
 })
+
+test('配置的 defaultMode/defaultBundles 作为新会话默认；面板显式 setDefault 后以面板为准', () => {
+  const { runtime } = makeRuntime(
+    { getAll: () => live },
+    { config: { defaultMode: 'custom', defaultBundles: ['dsh-secret-vault'] } },
+  )
+  const fresh = { session: { id: 's-config-default' } }
+  assert.deepEqual(runtime.selectionFor(fresh), { mode: 'custom', bundles: ['dsh-secret-vault'] })
+  assert.deepEqual(runtime.catalogView().state.default, { mode: 'custom', bundles: ['dsh-secret-vault'] })
+  assert.equal(runtime.status().default.mode, 'custom')
+  runtime.setDefault({ mode: 'none' })
+  assert.deepEqual(runtime.selectionFor(fresh), { mode: 'none', bundles: [] })
+  assert.deepEqual(runtime.catalogView().state.default, { mode: 'none', bundles: [] })
+})
