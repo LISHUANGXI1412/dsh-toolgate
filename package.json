@@ -1,6 +1,6 @@
 {
   "name": "@lishuangxi/dsh-toolgate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Per-session tool gate for DeepSeek Harness: choose which externally installed plugins' tools are injected, from a dropdown in the composer, and see the token cost of each choice.",
   "type": "module",
   "main": "index.js",
